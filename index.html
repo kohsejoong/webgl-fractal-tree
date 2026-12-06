@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>3D 프랙탈 나무 생성기</title>
+<style>
+  body { margin: 0; display: flex; font-family: "Malgun Gothic", sans-serif; background: #222; color: #eee; }
+  canvas { display: block; }
+  #panel { width: 260px; padding: 14px; box-sizing: border-box; background: #2c2c2c; height: 100vh; overflow-y: auto; }
+  #panel h1 { font-size: 17px; margin: 0 0 10px; }
+  #panel h2 { font-size: 13px; margin: 14px 0 6px; color: #9cf; border-bottom: 1px solid #444; }
+  label { display: block; font-size: 13px; margin: 6px 0 2px; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 4px; white-space: nowrap; align-items: center; font-size: 13px; }
+  button { margin: 4px 4px 0 0; padding: 4px 8px; }
+  #stats { margin-top: 14px; font-size: 13px; line-height: 1.6; background: #1b1b1b; padding: 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<canvas id="gl-canvas"></canvas>
+<div id="panel">
+  <h1>3D 프랙탈 나무 생성기</h1>
+
+  <h2>나무 모양</h2>
+  <label for="depth">반복 횟수: <span id="depthVal"></span></label>
+  <input type="range" id="depth" min="0" max="7" step="1" value="5">
+  <label for="angle">가지 각도: <span id="angleVal"></span>°</label>
+  <input type="range" id="angle" min="10" max="80" step="1" value="30">
+  <label for="ratio">길이 비율: <span id="ratioVal"></span></label>
+  <input type="range" id="ratio" min="0.5" max="0.9" step="0.01" value="0.7">
+  <label for="branches">가지 개수: <span id="branchesVal"></span></label>
+  <input type="range" id="branches" min="2" max="4" step="1" value="3">
+
+  <h2>색상</h2>
+  <div class="row"><label for="stem">줄기</label> <input type="color" id="stem" value="#6b4226">
+    <label for="tip">끝가지</label> <input type="color" id="tip" value="#3cb043">
+    <label for="bg">배경</label> <input type="color" id="bg" value="#dfe9f3"></div>
+
+  <h2>애니메이션 · 시점</h2>
+  <button id="rotateBtn">회전 끄기</button>
+  <label for="speed">회전 속도: <span id="speedVal"></span>°/초</label>
+  <input type="range" id="speed" min="0" max="180" step="1" value="30">
+  <label for="dist">카메라 거리: <span id="distVal"></span></label>
+  <input type="range" id="dist" min="2" max="25" step="0.5" value="6">
+
+  <h2>표현</h2>
+  <button id="modeBtn">선 모드로</button>
+  <button id="lightBtn">조명 끄기</button>
+
+  <div id="stats"></div>
+</div>
+<script src="tree.js"></script>
+</body>
+</html>
