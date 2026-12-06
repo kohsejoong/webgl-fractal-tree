@@ -46,10 +46,10 @@ function xform(m, p) {
           m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
 }
 
-// ---------- 단위 큐브: 회전 큐브 예제와 같은 꼭짓점 번호와 quad 순서, 단 y는 0~1 (가지가 +y로 뻗음) ----------
+// ---------- 단위 큐브: 강의 06장 colorCube와 같은 꼭짓점 번호·quad 순서, 단 y는 0~1 (가지가 +y로 뻗음) ----------
 const CUBE = [[-.5, 0, .5], [-.5, 1, .5], [.5, 1, .5], [.5, 0, .5],
               [-.5, 0, -.5], [-.5, 1, -.5], [.5, 1, -.5], [.5, 0, -.5]];
-const QUADS = [[1, 0, 3, 2], [2, 3, 7, 6], [3, 0, 4, 7], [6, 5, 1, 2], [4, 5, 6, 7], [5, 4, 0, 1]];
+const QUADS = [[0, 3, 2, 1], [2, 3, 7, 6], [0, 4, 7, 3], [1, 2, 6, 5], [4, 5, 6, 7], [0, 1, 5, 4]];
 const THICK = 0.12;            // 줄기 두께 (길이 1 기준)
 const MAX_BRANCHES = 20000;    // 총 가지 수 상한
 
@@ -77,7 +77,7 @@ function buildTree(p) {
     // 1) 현재 가지 그리기: 단위 큐브를 두께만큼 줄여 현재 변환 M을 적용
     const v = CUBE.map(q => xform(mult(M, scale(THICK, 1, THICK)), q));
     for (const [a, b, cc, d] of QUADS) {
-      const nrm = normalize(cross(sub(v[b], v[a]), sub(v[cc], v[a])));
+      const nrm = normalize(cross(sub(v[b], v[a]), sub(v[cc], v[b])));  // 강의 08장 quad: cross(b−a, c−b)
       for (const k of [a, b, cc, a, cc, d]) { tris.set(v[k], ti); tris.set(nrm, ti + 3); tris.set(c, ti + 6); ti += 9; }
     }
     const s = xform(M, [0, 0, 0]), e = xform(M, [0, 1, 0]);
@@ -112,34 +112,50 @@ function selfTest() {
     ok.push(Math.abs(len - 0.7) < 1e-5);                                            // 길이 = 비율
     ok.push(Math.abs(Math.acos(d[1] / len) * 180 / Math.PI - 30) < 1e-3);           // 수직과 이루는 각 = 가지 각도
   }
+  // 모든 면 법선이 바깥(외향)을 향함: 법선 · (면 중심 − 큐브 중심) > 0
+  for (let f = 0; f < 6; f++) {
+    const o = f * 6 * 9, center = [0, 0, 0];
+    for (let k = 0; k < 6; k++) for (let j = 0; j < 3; j++) center[j] += t.tris[o + k * 9 + j] / 6;
+    ok.push(dot(t.tris.subarray(o + 3, o + 6), sub(center, [0, 0.5, 0])) > 0);
+  }
   const pass = ok.every(Boolean);
   console.assert(pass, "selfTest failed", ok);
   return pass;
 }
 
 // ---------- WebGL ----------
+// 강의 08장 '단편 조명 shader'와 같은 구조 (수정 Phong 모델, 단편별 shading)
 const VS = `
 attribute vec3 vPosition; attribute vec3 vNormal; attribute vec3 vColor;
-uniform mat4 uModelView, uProjection;
-varying vec3 fColor, fN, fPos;
+uniform mat4 modelViewMatrix, projectionMatrix;
+uniform vec4 lightPosition;           // 카메라 좌표계에 고정된 광원
+varying vec3 N, L, E, fColor;
 void main() {
-  vec4 p = uModelView * vec4(vPosition, 1.0);
-  fPos = p.xyz;
-  fN = (uModelView * vec4(vNormal, 0.0)).xyz;   // w = 0: 이동은 무시, 회전만 적용
+  vec3 pos = (modelViewMatrix * vec4(vPosition, 1.0)).xyz;
+  L = normalize(lightPosition.xyz - pos);
+  E = -pos;
+  N = normalize((modelViewMatrix * vec4(vNormal, 0.0)).xyz);   // w = 0: 벡터이므로 이동은 적용 안 됨
   fColor = vColor;
-  gl_Position = uProjection * p;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vPosition, 1.0);
 }`;
 const FS = `
 precision mediump float;
-varying vec3 fColor, fN, fPos;
-uniform bool uLighting;
-uniform vec3 uLightPos;
+uniform bool lighting;
+uniform vec4 lightAmbient, lightDiffuse, lightSpecular;
+uniform float shininess;
+varying vec3 N, L, E, fColor;
 void main() {
-  if (!uLighting) { gl_FragColor = vec4(fColor, 1.0); return; }
-  vec3 N = normalize(fN), L = normalize(uLightPos - fPos), E = normalize(-fPos), H = normalize(L + E);
-  float Kd = max(dot(L, N), 0.0);
-  float Ks = Kd > 0.0 ? pow(max(dot(N, H), 0.0), 32.0) : 0.0;   // 수정 Phong (중간 벡터)
-  gl_FragColor = vec4(0.35 * fColor + 0.75 * Kd * fColor + 0.25 * Ks * vec3(1.0), 1.0);
+  if (!lighting) { gl_FragColor = vec4(fColor, 1.0); return; }
+  vec4 material = vec4(fColor, 1.0);      // 물질의 주변광·확산 계수 = 정점 색
+  vec3 NN = normalize(N), LL = normalize(L);
+  vec3 H = normalize(LL + normalize(E));  // 중간 벡터 h = (l + v) / |l + v|
+  vec4 ambient = lightAmbient * material;
+  float Kd = max(dot(LL, NN), 0.0);
+  vec4 diffuse = Kd * lightDiffuse * material;
+  float Ks = pow(max(dot(NN, H), 0.0), shininess);
+  vec4 specular = Ks * lightSpecular;
+  if (dot(LL, NN) < 0.0) specular = vec4(0.0, 0.0, 0.0, 1.0);
+  gl_FragColor = vec4((ambient + diffuse + specular).rgb, 1.0);
 }`;
 
 const canvas = document.getElementById("gl-canvas");
@@ -162,13 +178,18 @@ const loc = {
   pos: gl.getAttribLocation(program, "vPosition"),
   nrm: gl.getAttribLocation(program, "vNormal"),
   col: gl.getAttribLocation(program, "vColor"),
-  mv: gl.getUniformLocation(program, "uModelView"),
-  proj: gl.getUniformLocation(program, "uProjection"),
-  light: gl.getUniformLocation(program, "uLighting"),
-  lightPos: gl.getUniformLocation(program, "uLightPos"),
+  mv: gl.getUniformLocation(program, "modelViewMatrix"),
+  proj: gl.getUniformLocation(program, "projectionMatrix"),
+  light: gl.getUniformLocation(program, "lighting"),
+  lightPos: gl.getUniformLocation(program, "lightPosition"),
 };
 const triBuf = gl.createBuffer(), lineBuf = gl.createBuffer();
-gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.DEPTH_TEST);   // Z-buffer 은면 제거
+// 광원·물질 속성 (강의 08장 lightAmbient/Diffuse/Specular, materialShininess)
+gl.uniform4fv(gl.getUniformLocation(program, "lightAmbient"), [0.35, 0.35, 0.35, 1]);
+gl.uniform4fv(gl.getUniformLocation(program, "lightDiffuse"), [0.75, 0.75, 0.75, 1]);
+gl.uniform4fv(gl.getUniformLocation(program, "lightSpecular"), [0.25, 0.25, 0.25, 1]);
+gl.uniform1f(gl.getUniformLocation(program, "shininess"), 32.0);
 
 // ---------- UI 상태 ----------
 const $ = id => document.getElementById(id);
@@ -210,8 +231,9 @@ function updateLabels() {
   $("lightBtn").disabled = state.lines;
 }
 
-for (const id of ["depth", "angle", "ratio", "branches", "stem", "tip"]) $(id).addEventListener("input", rebuild);
-for (const id of ["speed", "dist", "bg"]) $(id).addEventListener("input", updateLabels);
+// 강의 04장 슬라이더 이벤트 리스너. onchange는 손을 뗄 때만 발생하므로, 끄는 동안 즉시 반영되도록 oninput 사용
+for (const id of ["depth", "angle", "ratio", "branches", "stem", "tip"]) $(id).oninput = rebuild;
+for (const id of ["speed", "dist", "bg"]) $(id).oninput = updateLabels;
 $("rotateBtn").onclick = () => { state.rotating = !state.rotating; updateLabels(); };
 $("modeBtn").onclick = () => { state.lines = !state.lines; updateLabels(); };
 $("lightBtn").onclick = () => { state.lighting = !state.lighting; updateLabels(); };
@@ -226,6 +248,7 @@ window.addEventListener("resize", resize);
 // ---------- 렌더 루프 ----------
 let last = performance.now(), frames = 0, fpsTime = last, fps = 0;
 const testPass = selfTest();
+const requestAnimFrame = window.requestAnimationFrame.bind(window);  // webgl-utils.js의 requestAnimFrame과 같은 역할
 
 function render(now) {
   const dt = (now - last) / 1000; last = now;
@@ -241,7 +264,7 @@ function render(now) {
   const mv = mult(lookAt(eye, at, [0, 1, 0]), rotateY(state.theta));  // 매 프레임 바뀌는 것은 회전 각도뿐
   gl.uniformMatrix4fv(loc.mv, false, mv);
   gl.uniformMatrix4fv(loc.proj, false, perspective(45, canvas.width / canvas.height, 0.1, 200));
-  gl.uniform3fv(loc.lightPos, [-5, 10, 8]);
+  gl.uniform4fv(loc.lightPos, [-5, 10, 8, 1]);   // w = 1: 위치가 있는 점 광원
 
   if (state.lines) {
     gl.uniform1i(loc.light, 0);
@@ -270,9 +293,9 @@ function render(now) {
       `자체 검사: ${testPass ? "통과" : "실패"}`;
     window.stats = { fps, branches: t.n, buildMs: state.buildMs };
   }
-  requestAnimationFrame(render);
+  requestAnimFrame(render);
 }
 
 resize();
 rebuild();
-requestAnimationFrame(render);
+requestAnimFrame(render);
